@@ -1,0 +1,62 @@
+<resources>
+    <string name="app_name">Beaconer</string>
+    <string name="app_title">iBeacon 模擬器</string>
+    
+    <!-- UUID Section -->
+    <string name="uuid_label">UUID</string>
+    <string name="uuid_hint">請輸入UUID (例如: 550e8400-e29b-41d4-a716-446655440000)</string>
+    <string name="generate_uuid">隨機產生</string>
+    
+    <!-- Major/Minor Section -->
+    <string name="major_label">Major</string>
+    <string name="major_hint">0-65535</string>
+    <string name="minor_label">Minor</string>
+    <string name="minor_hint">0-65535</string>
+    
+    <!-- RSSI Section -->
+    <string name="rssi_label">1公尺處訊號強度</string>
+    <string name="rssi_value">%d dBm</string>
+    
+    <!-- Device Name Section -->
+    <string name="include_device_name_label">加入裝置名稱</string>
+    <string name="modify_device_name">修改</string>
+    <string name="device_name_dialog_title">裝置名稱</string>
+    <string name="device_name_dialog_message">選擇裝置名稱選項:</string>
+    <string name="custom_name_option">輸入自訂名稱</string>
+    <string name="phone_name_option">使用手機名稱</string>
+    <string name="custom_name_hint">請輸入裝置名稱</string>
+    <string name="device_name_updated">裝置名稱已更新: %s</string>
+    <string name="error_bluetooth_name_permission">需要權限才能修改藍牙名稱</string>
+    
+    <!-- Auto Start Section -->
+    <string name="auto_start_label">應用程式啟動時自動開始廣播</string>
+    
+    <!-- Status Section -->
+    <string name="status_label">狀態</string>
+    <string name="status_stopped">信標廣播已停止</string>
+    <string name="status_running">信標廣播中: UUID %1$s, Major %2$d, Minor %3$d</string>
+    
+    <!-- Buttons -->
+    <string name="start_broadcast">開始廣播</string>
+    <string name="stop_broadcast">停止廣播</string>
+    
+    <!-- Notification -->
+    <string name="notification_title">iBeacon 廣播中</string>
+    <string name="notification_text">正在廣播信標訊號</string>
+    <string name="notification_channel_name">信標服務</string>
+    <string name="notification_channel_description">信標廣播服務的通知</string>
+    
+    <!-- Error Messages -->
+    <string name="error_invalid_uuid">UUID 格式無效</string>
+    <string name="error_invalid_major">Major 必須介於 0 到 65535 之間</string>
+    <string name="error_invalid_minor">Minor 必須介於 0 到 65535 之間</string>
+    <string name="error_bluetooth_not_supported">不支援藍牙 LE</string>
+    <string name="error_bluetooth_not_enabled">藍牙未啟用</string>
+    <string name="error_permission_denied">未授予所需權限</string>
+    <string name="error_advertising_not_supported">不支援藍牙 LE 廣播</string>
+    
+    <!-- Success Messages -->
+    <string name="success_broadcast_started">信標廣播已成功啟動</string>
+    <string name="success_broadcast_stopped">信標廣播已停止</string>
+    <string name="success_settings_saved">設定已成功儲存</string>
+</resources> 
