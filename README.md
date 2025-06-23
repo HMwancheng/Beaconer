@@ -17,7 +17,7 @@ Supports custom UUID, Major, Minor, Tx Power (RSSI), auto start, and including d
 
 ## Getting Started
 
-1. Download from [Google Play](#) or build from source.
+1. Download from [Google Play](https://play.google.com/store/apps/details?id=li.power.app.beaconer) or build from source.
 2. Enable Bluetooth and grant required permissions.
 3. Set your desired UUID, Major, Minor, and Tx Power.
 4. Tap "Start Broadcast" to begin beaconing.
