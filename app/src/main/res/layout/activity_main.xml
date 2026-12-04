@@ -167,13 +167,36 @@
             app:layout_constraintEnd_toEndOf="parent"
             android:layout_marginTop="8dp" />
 
+        <!-- Advertise Mode Section -->
+        <TextView
+            android:id="@+id/advertiseModeLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/advertise_mode_label"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            app:layout_constraintTop_toBottomOf="@id/rssiSeekBar"
+            app:layout_constraintStart_toStartOf="parent"
+            android:layout_marginTop="16dp" />
+
+        <Spinner
+            android:id="@+id/advertiseModeSpinner"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:entries="@array/advertise_mode_entries"
+            android:spinnerMode="dropdown"
+            app:layout_constraintTop_toBottomOf="@id/advertiseModeLabel"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            android:layout_marginTop="8dp" />
+
         <!-- Auto Start Section -->
         <CheckBox
             android:id="@+id/autoStartCheckBox"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/auto_start_label"
-            app:layout_constraintTop_toBottomOf="@id/rssiSeekBar"
+            app:layout_constraintTop_toBottomOf="@id/advertiseModeSpinner"
             app:layout_constraintStart_toStartOf="parent"
             android:layout_marginTop="16dp" />
 

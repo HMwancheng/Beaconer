@@ -17,6 +17,14 @@
     <string name="rssi_label">1公尺處訊號強度</string>
     <string name="rssi_value">%d dBm</string>
     
+    <!-- Advertise Mode Section -->
+    <string name="advertise_mode_label">廣播間隔</string>
+    <string-array name="advertise_mode_entries">
+        <item>省電（1 秒）</item>
+        <item>平衡（250 毫秒）</item>
+        <item>低延遲（100 毫秒）</item>
+    </string-array>
+    
     <!-- Device Name Section -->
     <string name="include_device_name_label">加入裝置名稱</string>
     <string name="modify_device_name">修改</string>
@@ -43,6 +51,9 @@
     <!-- Notification -->
     <string name="notification_title">iBeacon 廣播中</string>
     <string name="notification_text">正在廣播信標訊號</string>
+    <string name="notification_content">UUID：%1$s\nMajor：%2$d，Minor：%3$d</string>
+    <string name="notification_action_restart">重新廣播</string>
+    <string name="notification_action_stop">停止</string>
     <string name="notification_channel_name">信標服務</string>
     <string name="notification_channel_description">信標廣播服務的通知</string>
     
@@ -54,9 +65,12 @@
     <string name="error_bluetooth_not_enabled">藍牙未啟用</string>
     <string name="error_permission_denied">未授予所需權限</string>
     <string name="error_advertising_not_supported">不支援藍牙 LE 廣播</string>
+    <string name="error_broadcast_failed">廣播啟動失敗（錯誤代碼：%d）</string>
+    <string name="error_set_device_name_failed">設定裝置名稱失敗</string>
     
     <!-- Success Messages -->
     <string name="success_broadcast_started">信標廣播已成功啟動</string>
     <string name="success_broadcast_stopped">信標廣播已停止</string>
     <string name="success_settings_saved">設定已成功儲存</string>
+    <string name="settings_applied">新參數已套用，廣播已重新啟動</string>
 </resources> 

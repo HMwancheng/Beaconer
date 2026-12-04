@@ -11,22 +11,22 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
 import android.view.View;
-
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
-
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -34,26 +34,24 @@ import androidx.core.content.ContextCompat;
 import li.power.app.beaconer.services.BeaconService;
 
 import java.util.ArrayList;
-
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "MainActivity";
-    private static final String PREFS_NAME = "BeaconPrefs";
-    private static final String KEY_UUID = "uuid";
-    private static final String KEY_MAJOR = "major";
-    private static final String KEY_MINOR = "minor";
-    private static final String KEY_RSSI = "rssi";
-    private static final String KEY_INCLUDE_DEVICE_NAME = "include_device_name";
-    private static final String KEY_AUTO_START = "auto_start";
-    
     private static final int REQUEST_ENABLE_BT = 1;
+    private static final int REQUEST_PERMISSIONS = 2;
+    private static final long AUTO_APPLY_DELAY_MS = 800;
+    private static final long AUTO_START_DELAY_MS = 800;
     private static final Pattern UUID_PATTERN = Pattern.compile(
         "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     );
-    
+
+    // RSSI range: -100dBm to 0dBm
+    private static final int RSSI_MIN = -100;
+    private static final int RSSI_MAX = 0;
+
     // UI Components
     private EditText uuidEditText;
     private Button generateUuidButton;
@@ -61,46 +59,73 @@ public class MainActivity extends AppCompatActivity {
     private EditText minorEditText;
     private SeekBar rssiSeekBar;
     private TextView rssiValueText;
+    private Spinner advertiseModeSpinner;
     private CheckBox includeDeviceNameCheckBox;
     private Button modifyDeviceNameButton;
     private CheckBox autoStartCheckBox;
     private TextView statusText;
     private Button startStopButton;
-    
+
     // Data
     private SharedPreferences sharedPrefs;
     private BluetoothAdapter bluetoothAdapter;
     private boolean isAdvertising = false;
-    private boolean parametersChanged = false;
-    
-    // RSSI range: -100dBm to 0dBm
-    private static final int RSSI_MIN = -100;
-    private static final int RSSI_MAX = 0;
-    
+    private boolean pendingStartBroadcast = false;
+    private boolean isLoadingSettings = false;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    // Debounced auto apply of parameter changes while advertising
+    private final Runnable autoApplyRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isAdvertising) {
+                return;
+            }
+            if (!validateInputs(false) || !isBluetoothEnabled()) {
+                return;
+            }
+            saveSettings(false);
+            startServiceWithCurrentSettings();
+            Toast.makeText(MainActivity.this, R.string.settings_applied, Toast.LENGTH_SHORT).show();
+        }
+    };
+
+    private final Runnable autoStartRunnable = new Runnable() {
+        @Override
+        public void run() {
+            maybeAutoStart();
+        }
+    };
+
     // Broadcast receiver for service status updates
-    private BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+    private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            Log.d(TAG, "Broadcast received: " + intent.getAction());
-            if ("BEACON_STATUS_CHANGED".equals(intent.getAction())) {
-                boolean advertising = intent.getBooleanExtra("isAdvertising", false);
-                Log.d(TAG, "Advertising status: " + advertising);
-                updateAdvertisingStatus(advertising);
-                
-                if (advertising) {
-                    String uuid = intent.getStringExtra("uuid");
-                    int major = intent.getIntExtra("major", 0);
-                    int minor = intent.getIntExtra("minor", 0);
-                    Log.d(TAG, "Broadcasting: UUID=" + uuid + ", Major=" + major + ", Minor=" + minor);
-                    updateStatusText(true, uuid, major, minor);
-                } else {
-                    updateStatusText(false, null, 0, 0);
-                    
-                    // Check if there was an error
-                    if (intent.hasExtra("errorCode")) {
-                        int errorCode = intent.getIntExtra("errorCode", 0);
+            if (!BeaconService.ACTION_STATUS_CHANGED.equals(intent.getAction())) {
+                return;
+            }
+            boolean advertising = intent.getBooleanExtra(BeaconService.EXTRA_IS_ADVERTISING, false);
+            Log.d(TAG, "Advertising status: " + advertising);
+            updateAdvertisingStatus(advertising);
+
+            if (advertising) {
+                String uuid = intent.getStringExtra("uuid");
+                int major = intent.getIntExtra("major", 0);
+                int minor = intent.getIntExtra("minor", 0);
+                if (uuid == null) {
+                    uuid = sharedPrefs.getString(BeaconService.KEY_UUID, "");
+                    major = sharedPrefs.getInt(BeaconService.KEY_MAJOR, 1);
+                    minor = sharedPrefs.getInt(BeaconService.KEY_MINOR, 1);
+                }
+                updateStatusText(true, uuid, major, minor);
+            } else {
+                updateStatusText(false, null, 0, 0);
+                if (intent.hasExtra(BeaconService.EXTRA_ERROR_CODE)) {
+                    int errorCode = intent.getIntExtra(BeaconService.EXTRA_ERROR_CODE, 0);
+                    if (errorCode > 0) {
                         Log.e(TAG, "Broadcast error: " + errorCode);
-                        showError("廣播啟動失敗，錯誤代碼: " + errorCode);
+                        showError(getString(R.string.error_broadcast_failed, errorCode));
                     }
                 }
             }
@@ -111,51 +136,57 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        
+
         initializeViews();
         initializeBluetooth();
         initializeRssiSeekBar();
         setupEventListeners();
         loadSettings();
-        checkPermissions();
-        
-        // Check if service is already running
-        boolean serviceRunning = BeaconService.isServiceRunning(this);
-        Log.d(TAG, "Service running check: " + serviceRunning);
-        if (serviceRunning) {
-            updateAdvertisingStatus(true);
-            // 手動更新狀態文字
-            String savedUuid = sharedPrefs.getString(KEY_UUID, "");
-            int savedMajor = sharedPrefs.getInt(KEY_MAJOR, 1);
-            int savedMinor = sharedPrefs.getInt(KEY_MINOR, 1);
+
+        // Restore last known state; onResume queries the service for the authoritative state
+        if (sharedPrefs.getBoolean(BeaconService.KEY_IS_ADVERTISING, false)) {
+            String savedUuid = sharedPrefs.getString(BeaconService.KEY_UUID, "");
+            int savedMajor = sharedPrefs.getInt(BeaconService.KEY_MAJOR, 1);
+            int savedMinor = sharedPrefs.getInt(BeaconService.KEY_MINOR, 1);
             if (!savedUuid.isEmpty()) {
+                updateAdvertisingStatus(true);
                 updateStatusText(true, savedUuid, savedMajor, savedMinor);
             }
         }
-        
-        // Auto start if enabled
-        if (autoStartCheckBox.isChecked() && !isAdvertising) {
-            Log.d(TAG, "Auto starting broadcast");
-            startBroadcast();
+
+        checkPermissions();
+
+        // Auto start only on a fresh launch, not on configuration changes.
+        // The final decision is made after the service status query in onResume.
+        if (savedInstanceState == null && autoStartCheckBox.isChecked()) {
+            Log.d(TAG, "Auto start scheduled");
+            pendingStartBroadcast = true;
+            handler.postDelayed(autoStartRunnable, AUTO_START_DELAY_MS);
         }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        IntentFilter filter = new IntentFilter("BEACON_STATUS_CHANGED");
-        
+        IntentFilter filter = new IntentFilter(BeaconService.ACTION_STATUS_CHANGED);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(statusReceiver, filter);
         }
+        refreshServiceStatus();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         unregisterReceiver(statusReceiver);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     private void initializeViews() {
@@ -165,13 +196,14 @@ public class MainActivity extends AppCompatActivity {
         minorEditText = findViewById(R.id.minorEditText);
         rssiSeekBar = findViewById(R.id.rssiSeekBar);
         rssiValueText = findViewById(R.id.rssiValueText);
+        advertiseModeSpinner = findViewById(R.id.advertiseModeSpinner);
         includeDeviceNameCheckBox = findViewById(R.id.includeDeviceNameCheckBox);
         modifyDeviceNameButton = findViewById(R.id.modifyDeviceNameButton);
         autoStartCheckBox = findViewById(R.id.autoStartCheckBox);
         statusText = findViewById(R.id.statusText);
         startStopButton = findViewById(R.id.startStopButton);
-        
-        sharedPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+
+        sharedPrefs = getSharedPreferences(BeaconService.PREFS_NAME, Context.MODE_PRIVATE);
     }
 
     private void initializeBluetooth() {
@@ -187,66 +219,64 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupEventListeners() {
-        // Generate UUID button
         generateUuidButton.setOnClickListener(v -> {
             String newUuid = UUID.randomUUID().toString().toUpperCase();
             uuidEditText.setText(newUuid);
         });
-        
-        // Modify Device Name button
-        modifyDeviceNameButton.setOnClickListener(v -> {
-            showDeviceNameDialog();
-        });
-        
-        // Text change listeners for auto-save
+
+        modifyDeviceNameButton.setOnClickListener(v -> showDeviceNameDialog());
+
         TextWatcher textWatcher = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            
+
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                parametersChanged = true;
-                updateButtonState();
+                onParameterChanged();
             }
-            
+
             @Override
             public void afterTextChanged(Editable s) {}
         };
-        
+
         uuidEditText.addTextChangedListener(textWatcher);
         majorEditText.addTextChangedListener(textWatcher);
         minorEditText.addTextChangedListener(textWatcher);
-        
-        // SeekBar listener
+
         rssiSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (fromUser) {
                     updateRssiValueText(progress);
-                    parametersChanged = true;
-                    updateButtonState();
+                    onParameterChanged();
                 }
             }
-            
+
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {}
-            
+
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
-        
-        // Include device name checkbox
-        includeDeviceNameCheckBox.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            parametersChanged = true;
-            updateButtonState();
+
+        advertiseModeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                onParameterChanged();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
         });
-        
-        // Auto start checkbox
+
+        includeDeviceNameCheckBox.setOnCheckedChangeListener((buttonView, isChecked) -> onParameterChanged());
+
         autoStartCheckBox.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            saveSettings();
+            if (!isLoadingSettings) {
+                saveSettings(false);
+            }
         });
-        
-        // Start/Stop button
+
         startStopButton.setOnClickListener(v -> {
             if (isAdvertising) {
                 stopBroadcast();
@@ -256,109 +286,153 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void loadSettings() {
-        String savedUuid = sharedPrefs.getString(KEY_UUID, "");
-        int savedMajor = sharedPrefs.getInt(KEY_MAJOR, 1);
-        int savedMinor = sharedPrefs.getInt(KEY_MINOR, 1);
-        int savedRssi = sharedPrefs.getInt(KEY_RSSI, -60);
-        boolean savedIncludeDeviceName = sharedPrefs.getBoolean(KEY_INCLUDE_DEVICE_NAME, false);
-        boolean savedAutoStart = sharedPrefs.getBoolean(KEY_AUTO_START, false);
-        
-        if (!savedUuid.isEmpty()) {
-            uuidEditText.setText(savedUuid);
-        } else {
-            // Generate a default UUID
-            String defaultUuid = UUID.randomUUID().toString().toUpperCase();
-            uuidEditText.setText(defaultUuid);
+    private void onParameterChanged() {
+        if (isLoadingSettings) {
+            return;
         }
-        
-        majorEditText.setText(String.valueOf(savedMajor));
-        minorEditText.setText(String.valueOf(savedMinor));
-        includeDeviceNameCheckBox.setChecked(savedIncludeDeviceName);
-        autoStartCheckBox.setChecked(savedAutoStart);
-        
-        // Set RSSI SeekBar: convert -100~0 dBm to 0~100 progress
-        int progress = savedRssi - RSSI_MIN; // -60 - (-100) = 40
-        rssiSeekBar.setProgress(progress);
-        updateRssiValueText(progress);
-        
-        parametersChanged = false;
+        handler.removeCallbacks(autoApplyRunnable);
+        if (isAdvertising) {
+            handler.postDelayed(autoApplyRunnable, AUTO_APPLY_DELAY_MS);
+        }
+    }
+
+    private void loadSettings() {
+        isLoadingSettings = true;
+        try {
+            String savedUuid = sharedPrefs.getString(BeaconService.KEY_UUID, "");
+            int savedMajor = sharedPrefs.getInt(BeaconService.KEY_MAJOR, 1);
+            int savedMinor = sharedPrefs.getInt(BeaconService.KEY_MINOR, 1);
+            int savedRssi = sharedPrefs.getInt(BeaconService.KEY_RSSI, -60);
+            boolean savedIncludeDeviceName = sharedPrefs.getBoolean(BeaconService.KEY_INCLUDE_DEVICE_NAME, false);
+            boolean savedAutoStart = sharedPrefs.getBoolean(BeaconService.KEY_AUTO_START, false);
+            int savedMode = sharedPrefs.getInt(BeaconService.KEY_ADVERTISE_MODE, BeaconService.ADVERTISE_MODE_BALANCED);
+
+            if (!savedUuid.isEmpty()) {
+                uuidEditText.setText(savedUuid);
+            } else {
+                String defaultUuid = UUID.randomUUID().toString().toUpperCase();
+                uuidEditText.setText(defaultUuid);
+            }
+
+            majorEditText.setText(String.valueOf(savedMajor));
+            minorEditText.setText(String.valueOf(savedMinor));
+            includeDeviceNameCheckBox.setChecked(savedIncludeDeviceName);
+            autoStartCheckBox.setChecked(savedAutoStart);
+
+            if (savedMode < BeaconService.ADVERTISE_MODE_LOW_POWER || savedMode > BeaconService.ADVERTISE_MODE_LOW_LATENCY) {
+                savedMode = BeaconService.ADVERTISE_MODE_BALANCED;
+            }
+            advertiseModeSpinner.setSelection(savedMode);
+
+            // Set RSSI SeekBar: convert -100~0 dBm to 0~100 progress
+            int progress = savedRssi - RSSI_MIN;
+            rssiSeekBar.setProgress(progress);
+            updateRssiValueText(progress);
+        } finally {
+            isLoadingSettings = false;
+        }
         updateButtonState();
     }
 
-    private void saveSettings() {
+    private void saveSettings(boolean showToast) {
         if (!validateInputs()) {
             return;
         }
-        
+
         String uuid = uuidEditText.getText().toString().trim();
         int major = Integer.parseInt(majorEditText.getText().toString().trim());
         int minor = Integer.parseInt(minorEditText.getText().toString().trim());
         int rssi = progressToRssi(rssiSeekBar.getProgress());
         boolean includeDeviceName = includeDeviceNameCheckBox.isChecked();
         boolean autoStart = autoStartCheckBox.isChecked();
-        
-        SharedPreferences.Editor editor = sharedPrefs.edit();
-        editor.putString(KEY_UUID, uuid);
-        editor.putInt(KEY_MAJOR, major);
-        editor.putInt(KEY_MINOR, minor);
-        editor.putInt(KEY_RSSI, rssi);
-        editor.putBoolean(KEY_INCLUDE_DEVICE_NAME, includeDeviceName);
-        editor.putBoolean(KEY_AUTO_START, autoStart);
-        editor.apply();
-        
-        parametersChanged = false;
-        updateButtonState();
-        
-        Toast.makeText(this, getString(R.string.success_settings_saved), Toast.LENGTH_SHORT).show();
+        int advertiseMode = advertiseModeSpinner.getSelectedItemPosition();
+        if (advertiseMode < 0) {
+            advertiseMode = BeaconService.ADVERTISE_MODE_BALANCED;
+        }
+
+        sharedPrefs.edit()
+                .putString(BeaconService.KEY_UUID, uuid)
+                .putInt(BeaconService.KEY_MAJOR, major)
+                .putInt(BeaconService.KEY_MINOR, minor)
+                .putInt(BeaconService.KEY_RSSI, rssi)
+                .putBoolean(BeaconService.KEY_INCLUDE_DEVICE_NAME, includeDeviceName)
+                .putBoolean(BeaconService.KEY_AUTO_START, autoStart)
+                .putInt(BeaconService.KEY_ADVERTISE_MODE, advertiseMode)
+                .apply();
+
+        if (showToast) {
+            Toast.makeText(this, getString(R.string.success_settings_saved), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private boolean validateInputs() {
+        return validateInputs(true);
+    }
+
+    private boolean validateInputs(boolean showErrors) {
         String uuid = uuidEditText.getText().toString().trim();
         String majorStr = majorEditText.getText().toString().trim();
         String minorStr = minorEditText.getText().toString().trim();
-        
+
         // Validate UUID
         if (uuid.isEmpty() || !UUID_PATTERN.matcher(uuid).matches()) {
-            showError(getString(R.string.error_invalid_uuid));
-            uuidEditText.requestFocus();
+            if (showErrors) {
+                showError(getString(R.string.error_invalid_uuid));
+                uuidEditText.requestFocus();
+            }
             return false;
         }
-        
+
         // Validate Major
         try {
             int major = Integer.parseInt(majorStr);
             if (major < 0 || major > 65535) {
-                showError(getString(R.string.error_invalid_major));
-                majorEditText.requestFocus();
+                if (showErrors) {
+                    showError(getString(R.string.error_invalid_major));
+                    majorEditText.requestFocus();
+                }
                 return false;
             }
         } catch (NumberFormatException e) {
-            showError(getString(R.string.error_invalid_major));
-            majorEditText.requestFocus();
+            if (showErrors) {
+                showError(getString(R.string.error_invalid_major));
+                majorEditText.requestFocus();
+            }
             return false;
         }
-        
+
         // Validate Minor
         try {
             int minor = Integer.parseInt(minorStr);
             if (minor < 0 || minor > 65535) {
-                showError(getString(R.string.error_invalid_minor));
-                minorEditText.requestFocus();
+                if (showErrors) {
+                    showError(getString(R.string.error_invalid_minor));
+                    minorEditText.requestFocus();
+                }
                 return false;
             }
         } catch (NumberFormatException e) {
-            showError(getString(R.string.error_invalid_minor));
-            minorEditText.requestFocus();
+            if (showErrors) {
+                showError(getString(R.string.error_invalid_minor));
+                minorEditText.requestFocus();
+            }
             return false;
         }
-        
+
+        return true;
+    }
+
+    private boolean hasCorePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        }
         return true;
     }
 
     private void checkPermissions() {
         List<String> permissions = new ArrayList<>();
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.BLUETOOTH_ADVERTISE);
@@ -367,78 +441,102 @@ public class MainActivity extends AppCompatActivity {
                 permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
             }
         }
-        
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
-        }
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.POST_NOTIFICATIONS);
             }
         }
-        
+
         if (!permissions.isEmpty()) {
-            ActivityCompat.requestPermissions(this, permissions.toArray(new String[0]), 1);
+            ActivityCompat.requestPermissions(this, permissions.toArray(new String[0]), REQUEST_PERMISSIONS);
         }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        
-        boolean allGranted = true;
-        for (int result : grantResults) {
-            if (result != PackageManager.PERMISSION_GRANTED) {
-                allGranted = false;
-                break;
-            }
+        if (requestCode != REQUEST_PERMISSIONS) {
+            return;
         }
-        
-        if (!allGranted) {
+
+        if (!hasCorePermissions()) {
             showError(getString(R.string.error_permission_denied));
+        }
+        if (pendingStartBroadcast) {
+            maybeAutoStart();
+        }
+    }
+
+    private void maybeAutoStart() {
+        if (!pendingStartBroadcast) {
+            return;
+        }
+        if (!autoStartCheckBox.isChecked() || isAdvertising) {
+            pendingStartBroadcast = false;
+            return;
+        }
+        if (!hasCorePermissions()) {
+            // Wait for the permission result
+            return;
+        }
+        pendingStartBroadcast = false;
+        startBroadcast();
+    }
+
+    private boolean isBluetoothEnabled() {
+        try {
+            return bluetoothAdapter != null && bluetoothAdapter.isEnabled();
+        } catch (SecurityException e) {
+            return false;
         }
     }
 
     private void startBroadcast() {
-        Log.d(TAG, "startBroadcast called");
+        pendingStartBroadcast = false;
+        handler.removeCallbacks(autoStartRunnable);
+
         if (!validateInputs()) {
-            Log.e(TAG, "Input validation failed");
             return;
         }
-        
-        // Check Bluetooth
+
+        if (!hasCorePermissions()) {
+            pendingStartBroadcast = true;
+            checkPermissions();
+            return;
+        }
+
         if (bluetoothAdapter == null) {
-            Log.e(TAG, "Bluetooth adapter is null");
             showError(getString(R.string.error_bluetooth_not_supported));
             return;
         }
-        
+
         if (!bluetoothAdapter.isEnabled()) {
-            Log.d(TAG, "Bluetooth not enabled, requesting enable");
             Intent enableBtIntent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
             startActivityForResult(enableBtIntent, REQUEST_ENABLE_BT);
             return;
         }
-        
+
         if (bluetoothAdapter.getBluetoothLeAdvertiser() == null) {
-            Log.e(TAG, "Bluetooth LE advertiser is null");
             showError(getString(R.string.error_advertising_not_supported));
             return;
         }
-        
-        // Save settings before starting
-        saveSettings();
-        
-        // Start service
+
+        saveSettings(false);
+        startServiceWithCurrentSettings();
+    }
+
+    private void startServiceWithCurrentSettings() {
         String uuid = uuidEditText.getText().toString().trim();
         int major = Integer.parseInt(majorEditText.getText().toString().trim());
         int minor = Integer.parseInt(minorEditText.getText().toString().trim());
         int rssi = progressToRssi(rssiSeekBar.getProgress());
         boolean includeDeviceName = includeDeviceNameCheckBox.isChecked();
-        
-        Log.d(TAG, "Starting service with UUID: " + uuid + ", Major: " + major + ", Minor: " + minor);
-        
+        int advertiseMode = advertiseModeSpinner.getSelectedItemPosition();
+        if (advertiseMode < 0) {
+            advertiseMode = BeaconService.ADVERTISE_MODE_BALANCED;
+        }
+
         Intent serviceIntent = new Intent(this, BeaconService.class);
         serviceIntent.setAction(BeaconService.ACTION_START_BROADCAST);
         serviceIntent.putExtra(BeaconService.EXTRA_UUID, uuid);
@@ -446,26 +544,47 @@ public class MainActivity extends AppCompatActivity {
         serviceIntent.putExtra(BeaconService.EXTRA_MINOR, minor);
         serviceIntent.putExtra(BeaconService.EXTRA_TX_POWER, rssi);
         serviceIntent.putExtra(BeaconService.EXTRA_INCLUDE_DEVICE_NAME, includeDeviceName);
-        
+        serviceIntent.putExtra(BeaconService.EXTRA_ADVERTISE_MODE, advertiseMode);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent);
-            Log.d(TAG, "Started foreground service");
         } else {
             startService(serviceIntent);
-            Log.d(TAG, "Started service");
         }
     }
 
     private void stopBroadcast() {
-        Intent serviceIntent = new Intent(this, BeaconService.class);
-        serviceIntent.setAction(BeaconService.ACTION_STOP_BROADCAST);
-        startService(serviceIntent);
+        handler.removeCallbacks(autoApplyRunnable);
+        if (BeaconService.isServiceRunning(this)) {
+            Intent serviceIntent = new Intent(this, BeaconService.class);
+            serviceIntent.setAction(BeaconService.ACTION_STOP_BROADCAST);
+            startService(serviceIntent);
+        } else {
+            sharedPrefs.edit().putBoolean(BeaconService.KEY_IS_ADVERTISING, false).apply();
+            updateAdvertisingStatus(false);
+            updateStatusText(false, null, 0, 0);
+        }
+    }
+
+    private void refreshServiceStatus() {
+        if (BeaconService.isServiceRunning(this)) {
+            Intent serviceIntent = new Intent(this, BeaconService.class);
+            serviceIntent.setAction(BeaconService.ACTION_QUERY_STATUS);
+            startService(serviceIntent);
+        } else {
+            if (sharedPrefs.getBoolean(BeaconService.KEY_IS_ADVERTISING, false)) {
+                sharedPrefs.edit().putBoolean(BeaconService.KEY_IS_ADVERTISING, false).apply();
+            }
+            updateAdvertisingStatus(false);
+            updateStatusText(false, null, 0, 0);
+        }
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        
+
         if (requestCode == REQUEST_ENABLE_BT) {
             if (resultCode == RESULT_OK) {
                 startBroadcast();
@@ -481,24 +600,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateButtonState() {
-        if (isAdvertising) {
-            startStopButton.setText(getString(R.string.stop_broadcast));
-            startStopButton.setEnabled(true);
-        } else {
-            if (parametersChanged) {
-                startStopButton.setText(getString(R.string.start_broadcast));
-            } else {
-                startStopButton.setText(getString(R.string.start_broadcast));
-            }
-            startStopButton.setEnabled(true);
-        }
+        startStopButton.setText(getString(isAdvertising ? R.string.stop_broadcast : R.string.start_broadcast));
+        startStopButton.setEnabled(true);
     }
 
     private void updateStatusText(boolean advertising, String uuid, int major, int minor) {
         if (advertising && uuid != null) {
             String shortUuid = uuid.length() > 8 ? uuid.substring(0, 8) + "..." : uuid;
-            String status = getString(R.string.status_running, shortUuid, major, minor);
-            statusText.setText(status);
+            statusText.setText(getString(R.string.status_running, shortUuid, major, minor));
         } else {
             statusText.setText(getString(R.string.status_stopped));
         }
@@ -515,19 +624,15 @@ public class MainActivity extends AppCompatActivity {
 
     private int progressToRssi(int progress) {
         // Convert SeekBar progress (0-100) to RSSI (-100 to 0 dBm)
-        return RSSI_MIN + progress;
+        return Math.min(RSSI_MAX, RSSI_MIN + progress);
     }
 
     private void showDeviceNameDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle(getString(R.string.device_name_dialog_title))
                .setMessage(getString(R.string.device_name_dialog_message))
-               .setPositiveButton(getString(R.string.custom_name_option), (dialog, which) -> {
-                   showCustomNameDialog();
-               })
-               .setNegativeButton(getString(R.string.phone_name_option), (dialog, which) -> {
-                   usePhoneName();
-               })
+               .setPositiveButton(getString(R.string.custom_name_option), (dialog, which) -> showCustomNameDialog())
+               .setNegativeButton(getString(R.string.phone_name_option), (dialog, which) -> usePhoneName())
                .setNeutralButton(android.R.string.cancel, null)
                .show();
     }
@@ -535,8 +640,7 @@ public class MainActivity extends AppCompatActivity {
     private void showCustomNameDialog() {
         EditText editText = new EditText(this);
         editText.setHint(getString(R.string.custom_name_hint));
-        
-        // Get current device name if available
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
@@ -551,8 +655,7 @@ public class MainActivity extends AppCompatActivity {
                     editText.setText(currentName);
                 }
             }
-        } catch (SecurityException e) {
-            // Ignore if permission not granted
+        } catch (SecurityException ignored) {
         }
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
@@ -576,9 +679,7 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
             }
-            
-            String phoneName = android.os.Build.MODEL;
-            setBluetoothName(phoneName);
+            setBluetoothName(android.os.Build.MODEL);
         } catch (SecurityException e) {
             showError(getString(R.string.error_bluetooth_name_permission));
         }
@@ -597,10 +698,9 @@ public class MainActivity extends AppCompatActivity {
                 boolean success = bluetoothAdapter.setName(name);
                 if (success) {
                     Toast.makeText(this, getString(R.string.device_name_updated, name), Toast.LENGTH_SHORT).show();
-                    parametersChanged = true;
-                    updateButtonState();
+                    onParameterChanged();
                 } else {
-                    showError("Failed to set device name");
+                    showError(getString(R.string.error_set_device_name_failed));
                 }
             }
         } catch (SecurityException e) {

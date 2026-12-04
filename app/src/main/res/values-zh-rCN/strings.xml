@@ -1,0 +1,76 @@
+<resources>
+    <string name="app_name">Beaconer</string>
+    <string name="app_title">iBeacon 模拟器</string>
+    
+    <!-- UUID Section -->
+    <string name="uuid_label">UUID</string>
+    <string name="uuid_hint">请输入 UUID（例如：550e8400-e29b-41d4-a716-446655440000）</string>
+    <string name="generate_uuid">随机生成</string>
+    
+    <!-- Major/Minor Section -->
+    <string name="major_label">Major</string>
+    <string name="major_hint">0-65535</string>
+    <string name="minor_label">Minor</string>
+    <string name="minor_hint">0-65535</string>
+    
+    <!-- RSSI Section -->
+    <string name="rssi_label">1 米处信号强度</string>
+    <string name="rssi_value">%d dBm</string>
+    
+    <!-- Advertise Mode Section -->
+    <string name="advertise_mode_label">播发间隔</string>
+    <string-array name="advertise_mode_entries">
+        <item>省电（1 秒）</item>
+        <item>均衡（250 毫秒）</item>
+        <item>低延迟（100 毫秒）</item>
+    </string-array>
+    
+    <!-- Device Name Section -->
+    <string name="include_device_name_label">包含设备名称</string>
+    <string name="modify_device_name">修改</string>
+    <string name="device_name_dialog_title">设备名称</string>
+    <string name="device_name_dialog_message">选择设备名称方式：</string>
+    <string name="custom_name_option">输入自定义名称</string>
+    <string name="phone_name_option">使用手机名称</string>
+    <string name="custom_name_hint">请输入设备名称</string>
+    <string name="device_name_updated">设备名称已更新：%s</string>
+    <string name="error_bluetooth_name_permission">需要权限才能修改蓝牙名称</string>
+    
+    <!-- Auto Start Section -->
+    <string name="auto_start_label">应用启动时自动开始播发</string>
+    
+    <!-- Status Section -->
+    <string name="status_label">状态</string>
+    <string name="status_stopped">信标播发已停止</string>
+    <string name="status_running">信标播发中：UUID %1$s，Major %2$d，Minor %3$d</string>
+    
+    <!-- Buttons -->
+    <string name="start_broadcast">开始播发</string>
+    <string name="stop_broadcast">停止播发</string>
+    
+    <!-- Notification -->
+    <string name="notification_title">iBeacon 播发中</string>
+    <string name="notification_text">正在播发信标信号</string>
+    <string name="notification_content">UUID：%1$s\nMajor：%2$d，Minor：%3$d</string>
+    <string name="notification_action_restart">重启</string>
+    <string name="notification_action_stop">停止</string>
+    <string name="notification_channel_name">信标服务</string>
+    <string name="notification_channel_description">信标播发服务的通知</string>
+    
+    <!-- Error Messages -->
+    <string name="error_invalid_uuid">UUID 格式无效</string>
+    <string name="error_invalid_major">Major 必须介于 0 到 65535 之间</string>
+    <string name="error_invalid_minor">Minor 必须介于 0 到 65535 之间</string>
+    <string name="error_bluetooth_not_supported">不支持蓝牙 LE</string>
+    <string name="error_bluetooth_not_enabled">蓝牙未启用</string>
+    <string name="error_permission_denied">未授予所需权限</string>
+    <string name="error_advertising_not_supported">不支持蓝牙 LE 播发</string>
+    <string name="error_broadcast_failed">播发启动失败（错误代码：%d）</string>
+    <string name="error_set_device_name_failed">设置设备名称失败</string>
+    
+    <!-- Success Messages -->
+    <string name="success_broadcast_started">信标播发已成功启动</string>
+    <string name="success_broadcast_stopped">信标播发已停止</string>
+    <string name="success_settings_saved">设置已成功保存</string>
+    <string name="settings_applied">新参数已应用，播发已重启</string>
+</resources>

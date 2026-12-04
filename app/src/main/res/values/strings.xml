@@ -17,6 +17,14 @@
     <string name="rssi_label">RSSI at 1M</string>
     <string name="rssi_value">%d dBm</string>
     
+    <!-- Advertise Mode Section -->
+    <string name="advertise_mode_label">Advertise interval</string>
+    <string-array name="advertise_mode_entries">
+        <item>Power saving (1s)</item>
+        <item>Balanced (250ms)</item>
+        <item>Low latency (100ms)</item>
+    </string-array>
+    
     <!-- Device Name Section -->
     <string name="include_device_name_label">Include device name</string>
     <string name="modify_device_name">Modify</string>
@@ -43,6 +51,9 @@
     <!-- Notification -->
     <string name="notification_title">iBeacon Broadcasting</string>
     <string name="notification_text">Broadcasting beacon signal</string>
+    <string name="notification_content">UUID: %1$s\nMajor: %2$d, Minor: %3$d</string>
+    <string name="notification_action_restart">Restart</string>
+    <string name="notification_action_stop">Stop</string>
     <string name="notification_channel_name">Beacon Service</string>
     <string name="notification_channel_description">Notifications for beacon broadcasting service</string>
     
@@ -54,9 +65,12 @@
     <string name="error_bluetooth_not_enabled">Bluetooth is not enabled</string>
     <string name="error_permission_denied">Required permissions not granted</string>
     <string name="error_advertising_not_supported">Bluetooth LE advertising not supported</string>
+    <string name="error_broadcast_failed">Failed to start broadcast (error code: %d)</string>
+    <string name="error_set_device_name_failed">Failed to set device name</string>
     
     <!-- Success Messages -->
     <string name="success_broadcast_started">Beacon broadcast started successfully</string>
     <string name="success_broadcast_stopped">Beacon broadcast stopped</string>
     <string name="success_settings_saved">Settings saved successfully</string>
+    <string name="settings_applied">New settings applied, broadcasting restarted</string>
 </resources>
